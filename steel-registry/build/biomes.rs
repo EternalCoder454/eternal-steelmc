@@ -503,6 +503,55 @@ fn generate_biome_effects(effects: &BiomeEffects) -> TokenStream {
     }
 }
 
+/// Eternal: 26.x keeps a biome's natural mob spawns in the
+/// `minecraft:gameplay/natural_mob_spawns` attribute, not in a `spawners` field, so
+/// the runtime natural spawner reads them from `Biome::spawners` as filled here.
+fn extract_natural_spawns(biome: &mut BiomeJson) {
+    let Some(by_category) = biome
+        .attributes
+        .get("minecraft:gameplay/natural_mob_spawns")
+        .and_then(|value| value.get("argument"))
+        .and_then(|argument| argument.get("spawns_by_category"))
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    for (category, entries) in by_category {
+        let Some(entries) = entries.as_array() else {
+            continue;
+        };
+        let list: Vec<SpawnerData> = entries
+            .iter()
+            .filter_map(|entry| {
+                let entity_type = Identifier::deserialize(entry.get("type")?).ok()?;
+                let weight = entry
+                    .get("weight")
+                    .and_then(Value::as_i64)
+                    .map_or(1, |weight| weight as i32);
+                let (min_count, max_count) = match entry.get("count")? {
+                    Value::Number(count) => {
+                        let count = count.as_i64()? as i32;
+                        (count, count)
+                    }
+                    range => (
+                        range.get("min_inclusive")?.as_i64()? as i32,
+                        range.get("max_inclusive")?.as_i64()? as i32,
+                    ),
+                };
+                Some(SpawnerData {
+                    entity_type,
+                    weight,
+                    min_count,
+                    max_count,
+                })
+            })
+            .collect();
+        if !list.is_empty() {
+            biome.spawners.insert(category.clone(), list);
+        }
+    }
+}
+
 pub(crate) fn build() -> TokenStream {
     let biome_dir = "../steel-utils/build_assets/builtin_datapacks/minecraft/worldgen/biome";
     println!("cargo:rerun-if-changed={biome_dir}");
@@ -521,6 +570,7 @@ pub(crate) fn build() -> TokenStream {
 
             // Extract attributes and populate effects
             extract_attributes_to_effects(&mut biome.effects, &biome.attributes);
+            extract_natural_spawns(&mut biome); // Eternal
 
             biomes.push((biome_name, biome));
         }

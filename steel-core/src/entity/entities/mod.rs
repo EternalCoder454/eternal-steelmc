@@ -5,12 +5,19 @@ pub mod objects;
 
 pub use mobs::ambient::BatEntity;
 pub use mobs::golem::{CopperGolemEntity, IronGolemEntity, SnowGolemEntity};
+pub use mobs::hostile::CreeperEntity; // Eternal
+pub use mobs::hostile::EndermanEntity; // Eternal
+pub use mobs::hostile::SkeletonEntity; // Eternal
+pub use mobs::hostile::SpiderEntity; // Eternal
+pub use mobs::hostile::ZombieEntity; // Eternal
 pub use mobs::hostile::{BlazeEntity, EndermiteEntity};
+pub use mobs::hostile::{GhastEntity, MagmaCubeEntity, PiglinEntity, ZombifiedPiglinEntity}; // Eternal
 pub use mobs::passive::*;
 pub use objects::display_ui::{ItemFrameEntity, LeashFenceKnotEntity};
 pub use objects::effects::AreaEffectCloudEntity;
 pub use objects::explosives::{EndCrystalEntity, PrimedTntEntity};
 pub use objects::items::{ExperienceOrbEntity, FallingBlockEntity, ItemEntity};
+pub use objects::projectiles::LargeFireballEntity; // Eternal
 pub use objects::projectiles::{
     ArrowEntity, EnderPearlEntity, EyeOfEnderEntity, FireworkRocketEntity, FishingHookEntity,
     LingeringPotionEntity, SmallFireballEntity, SnowballEntity, SpectralArrowEntity,

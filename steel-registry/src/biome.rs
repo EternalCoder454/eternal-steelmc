@@ -212,7 +212,9 @@ impl ToNbtTag for &Biome {
 
         // Spawners
         let mut spawners_compound = NbtCompound::new();
-        for (category, entries) in &self.spawners {
+        // Eternal: `spawners` now holds the server's natural spawn lists (read from the
+        // 26.x attribute); the client never got them, so keep sending none.
+        for (category, entries) in std::iter::empty::<(&String, &Vec<SpawnerData>)>() {
             let category_entries: Vec<NbtCompound> = entries
                 .iter()
                 .map(|sd| {

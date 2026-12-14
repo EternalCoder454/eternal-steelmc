@@ -26,6 +26,7 @@ mod random_look_around;
 mod random_pos;
 mod random_stroll;
 mod random_swimming;
+mod ranged_bow_attack; // Eternal: skeleton
 mod restrict_sun;
 mod selector;
 mod squid_flee_goal;
@@ -39,6 +40,7 @@ pub(crate) use blaze_attack::BlazeAttackGoal;
 pub(crate) use breed_goal::BreedGoal;
 pub(crate) use climb_on_top_of_powder_snow::ClimbOnTopOfPowderSnowGoal;
 pub(crate) use eat_block_goal::EatBlockGoal;
+pub(crate) use flee_sun::FleeSunGoal; // Eternal: zombie, skeleton
 pub(crate) use float_goal::FloatGoal;
 pub(crate) use follow_parent::FollowParentGoal;
 pub(crate) use hurt_by_target::HurtByTargetGoal;
@@ -48,7 +50,10 @@ pub(crate) use move_towards_restriction::MoveTowardsRestrictionGoal;
 pub(crate) use nearest_attackable_target::NearestAttackableTargetGoal;
 pub(crate) use panic_goal::PanicGoal;
 pub(crate) use random_look_around::RandomLookAroundGoal;
-#[cfg(test)]
+pub(crate) use ranged_bow_attack::RangedBowAttackGoal; // Eternal: skeleton
+pub(crate) use restrict_sun::RestrictSunGoal; // Eternal: skeleton
+// Eternal: GoalControls is needed outside tests by the creeper, spider and enderman goals.
+pub(crate) use leap_at_target::LeapAtTargetGoal; // Eternal: spider
 pub(crate) use selector::GoalControls;
 pub(crate) use selector::{Goal, GoalControl, GoalSelector};
 pub(crate) use squid_flee_goal::SquidFleeGoal;

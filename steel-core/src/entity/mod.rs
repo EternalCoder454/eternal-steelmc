@@ -836,6 +836,7 @@ mod mob;
 pub mod mob_effect;
 mod monster;
 mod movement_sync;
+pub(crate) mod natural_spawner; // Eternal: vanilla NaturalSpawner
 mod part;
 mod potion_contents;
 pub mod projectile;
