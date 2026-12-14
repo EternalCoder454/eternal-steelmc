@@ -209,6 +209,18 @@ impl Server {
                 break;
             }
 
+            // Eternal: vanilla `IntegratedServer.tickServer` skips the whole
+            // tick while the game is paused; resuming restarts the schedule
+            // so no ticks are owed.
+            if self.is_paused() {
+                next_tick_time = Instant::now();
+                tokio::select! {
+                    () = cancel_token.cancelled() => break,
+                    () = sleep(Duration::from_millis(25)) => {}
+                }
+                continue;
+            }
+
             let (nanoseconds_per_tick, should_sprint_this_tick) = {
                 let mut tick_manager = self.tick_rate_manager.write();
                 let nanoseconds_per_tick = tick_manager.nanoseconds_per_tick;
@@ -255,6 +267,8 @@ impl Server {
 
             self.tick_pending_command_executions(&mut pending_command_executions);
             self.tick_command_requests(&mut pending_command_executions);
+            // Eternal: send this tick's scoreboard changes to clients.
+            self.flush_scoreboards();
             let world_timings = match self
                 .tick_worlds_game(&world_tick_workers, tick_count, runs_normally)
                 .await

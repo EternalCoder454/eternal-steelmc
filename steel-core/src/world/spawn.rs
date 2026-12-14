@@ -72,8 +72,14 @@ impl World {
         spawn_pos = self
             .chunk_map
             .with_full_chunks_in_radius(spawn_chunk, 5, || {
-                self.find_spawn_in_loaded_radius(spawn_chunk)
-                    .unwrap_or(spawn_pos)
+                let found = self
+                    .find_spawn_in_loaded_radius(spawn_chunk)
+                    .unwrap_or(spawn_pos);
+                // Eternal: Bonus Chest, on a world's first launch only.
+                if crate::eternal_options::bonus_chest() {
+                    self.place_bonus_chest(found);
+                }
+                found
             })
             .await
             .unwrap_or(spawn_pos);

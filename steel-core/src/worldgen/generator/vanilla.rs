@@ -380,6 +380,10 @@ impl<N: VanillaPostNoiseStateType + NoiseSpawnTarget> ChunkGenerator for Vanilla
     }
 
     fn create_structures(&self, chunk: &Chunk) {
+        // Eternal: Generate Structures off.
+        if !crate::eternal_options::generate_structures() {
+            return;
+        }
         let pos = chunk.pos();
         let chunk_x = pos.0.x;
         let chunk_z = pos.0.y;
@@ -1104,6 +1108,26 @@ impl<N: VanillaPostNoiseStateType + NoiseSpawnTarget> ChunkGenerator for Vanilla
     fn apply_biome_decorations(&self, region: &mut WorldGenRegion<'_>) {
         self.feature_runner
             .decorate(region, &REGISTRY, self.seed, self.biome_zoom_seed);
+    }
+}
+
+impl<N: VanillaPostNoiseStateType + NoiseSpawnTarget> VanillaGenerator<N> {
+    /// Pomme: the decorations a distant-terrain preview shows (see
+    /// `preview::PREVIEW_STEPS`). Not part of upstream SteelMC.
+    pub(crate) fn apply_preview_decorations(
+        &self,
+        region: &mut WorldGenRegion<'_>,
+        keep: fn(usize) -> bool,
+        structures: fn(usize) -> bool,
+    ) {
+        self.feature_runner.decorate_preview(
+            region,
+            &REGISTRY,
+            self.seed,
+            self.biome_zoom_seed,
+            keep,
+            structures,
+        );
     }
 }
 

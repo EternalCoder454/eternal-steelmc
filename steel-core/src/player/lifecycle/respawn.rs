@@ -630,6 +630,10 @@ impl Player {
         }
 
         let _ = replacement.mark_joined_world();
+        // Eternal: vanilla puts the dead hardcore player in spectator.
+        if kind == RespawnRequestKind::Death && crate::eternal_options::hardcore() {
+            replacement.set_game_mode(GameType::Spectator);
+        }
         if !self.session.replace_player(self, &replacement) {
             self.connection.close();
             if !server.rollback_respawn_online_player(&replacement, Arc::clone(self))

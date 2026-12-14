@@ -9,7 +9,7 @@ fn players_at_same_position_share_loading_and_simulation_sources() {
     let world = &world_fixture.world;
     let pos = ChunkPos::new(0, 0);
     let load_level = ChunkTicketLevel::ENTITY_TICKING_CHUNK;
-    let simulation_level = ChunkTicketLevel::for_entity_ticking_radius(world.simulation_distance);
+    let simulation_level = ChunkTicketLevel::for_entity_ticking_radius(world.simulation_distance());
     let first_player = Uuid::from_u128(1);
     let second_player = Uuid::from_u128(2);
 

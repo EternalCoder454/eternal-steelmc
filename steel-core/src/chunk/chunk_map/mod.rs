@@ -76,6 +76,7 @@ use crate::world::tick_scheduler::{BlockTick, FluidTick, ScheduledTickRunBatch};
 use crate::worldgen::{ChunkGeneratorType, WorldGenContext};
 use crate::{entity::Entity, player::Player};
 
+mod forced; // Eternal: /forceload
 mod generation_readiness;
 mod light_update_state;
 mod light_updates;
@@ -1120,7 +1121,7 @@ impl ChunkMap {
             let world = self.world_gen_context.world();
             let batch = self
                 .scheduling
-                .run_all_updates(world.view_distance, world.simulation_distance);
+                .run_all_updates(world.view_distance(), world.simulation_distance());
             timings.ticket_updates = start.elapsed();
             batch
         };

@@ -374,6 +374,29 @@ impl ChunkSchedulingCoordinator {
         ingress.record_changes(changes);
     }
 
+    /// Eternal: adds or removes the `/forceload` ticket; returns whether it changed.
+    pub(crate) fn update_chunk_forced(&self, pos: ChunkPos, forced: bool) -> bool {
+        let mut ingress = self.ticket_ingress.lock();
+        let (updated, changes) = ingress.storage.update_chunk_forced(pos, forced);
+        ingress.record_changes(changes);
+        updated
+    }
+
+    /// Eternal: vanilla `ServerChunkCache.hasActiveTickets`.
+    #[must_use]
+    pub(crate) fn has_active_tickets(&self) -> bool {
+        self.ticket_ingress
+            .lock()
+            .storage
+            .should_keep_dimension_active()
+    }
+
+    /// Eternal: chunks holding a `/forceload` ticket, in vanilla's list order.
+    #[must_use]
+    pub(crate) fn forced_chunks(&self) -> Vec<ChunkPos> {
+        self.ticket_ingress.lock().storage.forced_chunks()
+    }
+
     pub(crate) fn add_or_refresh_ender_pearl_ticket(&self, pos: ChunkPos) {
         let mut ingress = self.ticket_ingress.lock();
         let changes = ingress.storage.add_or_refresh_ender_pearl_ticket(pos);

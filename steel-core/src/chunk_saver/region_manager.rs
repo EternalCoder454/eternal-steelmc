@@ -972,4 +972,28 @@ mod tests {
             .await
             .expect("test directory should be removable");
     }
+    /// Eternal: a region stays open only while some chunk of it is loaded.
+    #[tokio::test]
+    async fn region_closes_once_its_last_chunk_is_released() {
+        let directory = test_directory("idle-close");
+        fs::create_dir_all(&directory)
+            .await
+            .expect("test directory should be creatable");
+        let manager = RegionManager::new(&directory);
+        let (first, second) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        manager.acquire_chunk(first).await.expect("region opens");
+        manager.acquire_chunk(second).await.expect("same region");
+        assert_eq!(manager.regions.read().await.len(), 1);
+
+        manager.release_chunk(first).await.expect("release");
+        assert_eq!(manager.regions.read().await.len(), 1, "one chunk remains");
+        manager.release_chunk(second).await.expect("release");
+        assert!(
+            manager.regions.read().await.is_empty(),
+            "an idle region's handle is closed"
+        );
+        fs::remove_dir_all(directory)
+            .await
+            .expect("test directory should be removable");
+    }
 }

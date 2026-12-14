@@ -1,6 +1,7 @@
 //! Authoritative chunk ticket source storage.
 
 use std::cmp::Ordering;
+use std::ptr;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,15 @@ impl TimedTicketExpiration {
     }
 }
 
+/// Eternal: `/forceload`'s ticket. Vanilla's `ChunkMap.FORCED_TICKET_LEVEL` is the entity-ticking level.
+#[must_use]
+const fn forced_ticket() -> ChunkTicket {
+    ChunkTicket::new(
+        &vanilla_ticket_types::FORCED,
+        ChunkTicketLevel::ENTITY_TICKING_CHUNK,
+    )
+}
+
 #[must_use]
 const fn portal_ticket() -> ChunkTicket {
     ChunkTicket::for_full_chunk_radius(&vanilla_ticket_types::PORTAL, PORTAL_TICKET_RADIUS)
@@ -160,6 +170,18 @@ impl SourceProjectionChanges {
         self.simulation_positions
             .append(&mut other.simulation_positions);
     }
+}
+
+fn is_forced_type(ticket: &ChunkTicket) -> bool {
+    ptr::eq(
+        ticket.ticket_type(),
+        &raw const vanilla_ticket_types::FORCED,
+    )
+}
+
+/// Vanilla's `ChunkPos.pack`, the order `/forceload query` lists chunks in.
+fn packed_chunk_key(pos: ChunkPos) -> i64 {
+    i64::from(pos.0.x as u32) | (i64::from(pos.0.y as u32) << 32)
 }
 
 /// Owns one logical ticket for each canonical type identity and level.
@@ -353,6 +375,70 @@ impl ChunkTicketStorage {
         pos: ChunkPos,
     ) -> SourceProjectionChanges {
         self.add_ticket(pos, ender_pearl_ticket())
+    }
+
+    /// Eternal: adds or removes the `/forceload` ticket at `pos`.
+    ///
+    /// Returns whether anything changed, like vanilla's `TicketStorage.updateChunkForced`.
+    /// Removing drops every forced-type ticket at the position, whatever its level.
+    pub(crate) fn update_chunk_forced(
+        &mut self,
+        pos: ChunkPos,
+        forced: bool,
+    ) -> (bool, SourceProjectionChanges) {
+        if forced {
+            if self.has_ticket(pos, forced_ticket()) {
+                return (false, SourceProjectionChanges::default());
+            }
+            return (true, self.add_ticket(pos, forced_ticket()));
+        }
+        let levels = self
+            .tickets
+            .get(&pos)
+            .map(|tickets| {
+                tickets
+                    .iter()
+                    .filter(|stored| is_forced_type(&stored.ticket))
+                    .map(|stored| stored.ticket)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut changes = SourceProjectionChanges::default();
+        for ticket in &levels {
+            changes.merge(self.remove_ticket(pos, *ticket));
+        }
+        (!levels.is_empty(), changes)
+    }
+
+    /// Eternal: chunks holding a forced-type ticket, sorted by packed position like vanilla's list.
+    #[must_use]
+    pub(crate) fn forced_chunks(&self) -> Vec<ChunkPos> {
+        let mut chunks: Vec<ChunkPos> = self
+            .tickets
+            .iter()
+            .filter(|(_, tickets)| tickets.iter().any(|stored| is_forced_type(&stored.ticket)))
+            .map(|(pos, _)| *pos)
+            .collect();
+        chunks.sort_unstable_by_key(|pos| packed_chunk_key(*pos));
+        chunks
+    }
+
+    /// Eternal: whether any ticket keeps the dimension active (vanilla
+    /// `TicketStorage.shouldKeepDimensionActive`): a player's simulation
+    /// ticket, `/forceload`, a portal or a flying ender pearl.
+    #[must_use]
+    pub(crate) fn should_keep_dimension_active(&self) -> bool {
+        self.tickets.values().any(|tickets| {
+            tickets
+                .iter()
+                .any(|stored| stored.ticket.ticket_type().should_keep_dimension_active())
+        })
+    }
+
+    fn has_ticket(&self, pos: ChunkPos, ticket: ChunkTicket) -> bool {
+        self.tickets
+            .get(&pos)
+            .is_some_and(|tickets| tickets.iter().any(|stored| stored.ticket == ticket))
     }
 
     /// Snapshots the exact timed entries eligible for this world-tick pass.

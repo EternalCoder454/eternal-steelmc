@@ -267,6 +267,7 @@ pub async fn test_server_with_worlds_and_config(
         player_admissions: SyncMutex::new(FxHashMap::default()),
         player_admission_changed: Notify::new(),
         server_tick_changed: Notify::new(),
+        paused: std::sync::atomic::AtomicBool::new(false),
         tick_rate_manager: SyncRwLock::new(TickRateManager::new()),
         perf: PerfRecorder::new(),
         scoreboards,
@@ -506,6 +507,9 @@ pub struct Server {
     player_admission_changed: Notify,
     /// Wakes connection lifecycle work waiting for a specific server tick.
     server_tick_changed: Notify,
+    /// Eternal: set by an integrated server while the client's pause screen
+    /// is open; the game loop then skips whole ticks.
+    paused: std::sync::atomic::AtomicBool,
     /// The tick rate manager for the server.
     pub tick_rate_manager: SyncRwLock<TickRateManager>,
     /// Tick-phase recorder behind `/perf`.
@@ -577,6 +581,19 @@ impl Drop for GameTickTaskGuard {
 }
 
 impl Server {
+    /// Eternal: freezes or resumes the whole game loop, as vanilla's
+    /// `IntegratedServer.paused` does while a pause screen is open.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused
+            .store(paused, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Eternal: whether the game loop is frozen by [`Self::set_paused`].
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Returns the current server tick number.
     pub fn current_tick(&self) -> u64 {
         self.tick_rate_manager.read().tick_count
@@ -690,7 +707,10 @@ impl Server {
         let mut world_storage = storage_registry.resolve_worlds(&resolved_worlds)?;
 
         let generation_pool: Arc<ThreadPool> = Arc::new({
-            let mut builder = ThreadPoolBuilder::new().thread_name(|i| format!("rayon-gen-{i}"));
+            let mut builder = ThreadPoolBuilder::new()
+                .thread_name(|i| format!("rayon-gen-{i}"))
+                // Eternal: below the client's render thread, if so set.
+                .start_handler(|_| crate::eternal_options::lower_worker_priority());
             if let Some(chunk_generation_threads) =
                 configured_chunk_generation_threads(config.chunk_generation_threads)
             {
@@ -872,6 +892,7 @@ impl Server {
             player_admission_changed: Notify::new(),
             server_tick_changed: Notify::new(),
             registry_cache,
+            paused: std::sync::atomic::AtomicBool::new(false),
             tick_rate_manager: SyncRwLock::new(TickRateManager::new()),
             perf: PerfRecorder::new(),
             player_idle_timeout: AtomicI32::new(0),

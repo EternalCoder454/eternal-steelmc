@@ -400,7 +400,7 @@ impl Server {
 
         player.send_packet(CLogin {
             player_id: player.id(),
-            hardcore: false,
+            hardcore: crate::eternal_options::hardcore(), // Eternal
             levels: self.worlds.keys().cloned().collect(),
             max_players: self.config.max_players as i32,
             chunk_radius: self.config.view_distance.into(),

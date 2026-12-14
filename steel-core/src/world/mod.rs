@@ -6,7 +6,7 @@ use std::{
     path::Path,
     sync::{
         Arc, LazyLock, Weak,
-        atomic::{AtomicBool, AtomicI8, Ordering},
+        atomic::{AtomicBool, AtomicI8, AtomicU8, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -119,6 +119,7 @@ mod difficulty;
 mod domain_entity_directory;
 mod entity_management;
 mod environment;
+mod eternal_bonus_chest; // Eternal
 mod events;
 pub mod explosion;
 /// Vanilla game-event contexts, listeners, and dispatch storage.
@@ -177,6 +178,9 @@ use level_effects::sound_is_within_range;
 use portals::{
     closest_portal_candidate, nether_portal_creation_scan_origin, nether_portal_frame_offset_pos,
 };
+
+/// Eternal: vanilla `ServerLevel.EMPTY_TIME_NO_TICK`.
+const EMPTY_TIME_NO_TICK: u32 = 300;
 
 const fn initialize_border_packet(snapshot: WorldBorderSnapshot) -> CInitializeBorder {
     CInitializeBorder {
@@ -278,10 +282,16 @@ pub struct World {
     world_border: SyncMutex<WorldBorder>,
     /// Vanilla sleeping player counts for night-skip checks.
     sleep_status: SyncMutex<sleep_status::SleepStatus>,
-    /// Server view distance (maximum chunk radius).
-    pub view_distance: u8,
-    /// Server simulation distance.
-    pub simulation_distance: u8,
+    /// Server view distance (maximum chunk radius). Pomme: atomic, so an
+    /// integrated server can follow the client's render distance.
+    view_distance: AtomicU8,
+    /// Server simulation distance. Pomme: atomic, so an integrated server
+    /// can follow the client's Simulation Distance option.
+    simulation_distance: AtomicU8,
+    /// Eternal: ticks since a ticket last kept this dimension active; past
+    /// [`EMPTY_TIME_NO_TICK`] its entities and block entities stop ticking
+    /// (vanilla `ServerLevel.emptyTime`).
+    empty_time: AtomicU32,
     /// Compression settings for encoding broadcast packets.
     pub compression: Option<CompressionInfo>,
     /// Whether the world should be marked as flat in login/respawn packets.
@@ -334,6 +344,38 @@ pub struct World {
 }
 
 impl World {
+    /// Server view distance (maximum chunk radius).
+    #[must_use]
+    pub fn view_distance(&self) -> u8 {
+        self.view_distance.load(Ordering::Relaxed)
+    }
+
+    /// Pomme: changes the view distance, as vanilla's integrated server does
+    /// when the client's render distance changes; chunk tickets follow on
+    /// the next tick and each player's chunk view at once.
+    pub fn set_view_distance(&self, view_distance: u8) {
+        if self.view_distance.swap(view_distance, Ordering::Relaxed) != view_distance {
+            self.players.iter_players(|_, player| {
+                self.chunk_map.update_player_status(player);
+                true
+            });
+        }
+    }
+
+    /// Server simulation distance (entity-ticking chunk radius).
+    #[must_use]
+    pub fn simulation_distance(&self) -> u8 {
+        self.simulation_distance.load(Ordering::Relaxed)
+    }
+
+    /// Pomme: changes the simulation distance, as vanilla's integrated
+    /// server does when the client's option changes; tickets follow on the
+    /// next tick.
+    pub fn set_simulation_distance(&self, simulation_distance: u8) {
+        self.simulation_distance
+            .store(simulation_distance, Ordering::Relaxed);
+    }
+
     /// Creates a new world with custom configuration.
     ///
     /// This allows specifying storage backend (disk or RAM-only) and other options.
@@ -454,8 +496,9 @@ impl World {
                 ))),
                 world_border: SyncMutex::new(world_border),
                 sleep_status: SyncMutex::new(sleep_status::SleepStatus::default()),
-                view_distance: config.view_distance,
-                simulation_distance: config.simulation_distance,
+                view_distance: AtomicU8::new(config.view_distance),
+                simulation_distance: AtomicU8::new(config.simulation_distance),
+                empty_time: AtomicU32::new(0),
                 compression: config.compression,
                 is_flat: config.is_flat,
                 sea_level: config.sea_level,
@@ -586,7 +629,22 @@ impl World {
             self.chunk_map
                 .tick_game(self, tick_count, random_tick_speed, runs_normally);
         chunk_map_timings.lookup_cache.merge(early_lookup_stats);
+        if runs_normally {
+            // Eternal: vanilla spawns mobs in `ServerChunkCache.tickChunks`, right after chunk ticking.
+            crate::entity::natural_spawner::tick(self, self.game_time());
+        }
         let lookup_cache_scope = GameplayChunkLookupCacheScope::enter(&self.chunk_map);
+
+        // Eternal: vanilla `ServerLevel.tick` stops ticking entities and block
+        // entities in a dimension nothing has kept active for 300 ticks.
+        if self.chunk_map.has_active_tickets() {
+            self.empty_time.store(0, Ordering::Relaxed);
+        }
+        let ticks_entities = if runs_normally {
+            self.empty_time.fetch_add(1, Ordering::Relaxed) < EMPTY_TIME_NO_TICK
+        } else {
+            self.empty_time.load(Ordering::Relaxed) < EMPTY_TIME_NO_TICK
+        };
 
         if runs_normally {
             let _span = tracing::trace_span!("block_events").entered();
@@ -601,9 +659,12 @@ impl World {
         let entity_tick = {
             let _span = tracing::trace_span!("entity_tick").entered();
             let start = Instant::now();
-            let dirty_chunks = self
-                .entity_manager
-                .tick_entities(tick_count as i32, runs_normally);
+            let dirty_chunks = if ticks_entities {
+                self.entity_manager
+                    .tick_entities(tick_count as i32, runs_normally)
+            } else {
+                Default::default()
+            };
             for chunk in dirty_chunks {
                 self.mark_chunk_dirty(chunk);
             }
@@ -613,7 +674,9 @@ impl World {
         {
             let _span = tracing::trace_span!("block_entities").entered();
             let start = Instant::now();
-            self.block_entity_tickers.tick(self, runs_normally);
+            if ticks_entities {
+                self.block_entity_tickers.tick(self, runs_normally);
+            }
             chunk_map_timings.tick_block_entities = start.elapsed();
         }
 
