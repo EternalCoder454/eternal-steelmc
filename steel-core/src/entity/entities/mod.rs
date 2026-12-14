@@ -4,6 +4,7 @@ pub mod mobs;
 pub mod objects;
 
 pub use mobs::ambient::BatEntity;
+pub use mobs::golem::{CopperGolemEntity, IronGolemEntity, SnowGolemEntity};
 pub use mobs::hostile::{BlazeEntity, EndermiteEntity};
 pub use mobs::passive::*;
 pub use objects::display_ui::{ItemFrameEntity, LeashFenceKnotEntity};

@@ -38,6 +38,7 @@ mod firefly_bush_block;
 mod flower_bed_block;
 mod flower_block;
 mod glow_lichen_block;
+mod golem_pattern;
 mod grass_block;
 mod growing_plant_block;
 mod growing_plant_body_block;
