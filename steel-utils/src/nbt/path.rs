@@ -142,6 +142,15 @@ impl fmt::Display for NbtPathMutationError {
 
 impl Error for NbtPathMutationError {}
 
+/// Error returned by [`NbtPath::update`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NbtPathUpdateError<E> {
+    /// The path could not be created or resolved.
+    Path(NbtPathMutationError),
+    /// The caller's visitor rejected a tag.
+    Visitor(E),
+}
+
 /// Parsed vanilla NBT path.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NbtPath {
@@ -211,6 +220,124 @@ impl NbtPath {
         }
 
         self.set_at(tag, 0, &value).map(|outcome| outcome.modified)
+    }
+
+    /// Returns the tags selected by this path, or the original-path prefix that
+    /// matched nothing (vanilla `NbtPath.get`, which fails with
+    /// `arguments.nbtpath.nothing_found`).
+    ///
+    /// # Errors
+    ///
+    /// Returns the path text up to and including the first node with no match.
+    pub fn try_get(&self, tag: &NbtTag) -> Result<Vec<NbtTag>, String> {
+        let mut tags = vec![tag.clone()];
+        for entry in &self.nodes {
+            tags = entry.node.get(&tags);
+            if tags.is_empty() {
+                return Err(self.original[..entry.original_end].to_owned());
+            }
+        }
+        Ok(tags)
+    }
+
+    /// Removes every tag selected by this path and returns how many were removed
+    /// (vanilla `NbtPath.remove`).
+    pub fn remove(&self, tag: &mut NbtTag) -> usize {
+        let Some((last, parents)) = self.nodes.split_last() else {
+            return 0;
+        };
+        Self::remove_at(parents, last, tag)
+    }
+
+    fn remove_at(parents: &[NbtPathNodeEntry], last: &NbtPathNodeEntry, tag: &mut NbtTag) -> usize {
+        let Some((first, rest)) = parents.split_first() else {
+            return last.node.clear_tag(tag);
+        };
+        let mut removed = 0;
+        first.node.visit_existing(tag, &mut |child| {
+            removed += Self::remove_at(rest, last, child)
+        });
+        removed
+    }
+
+    /// Resolves this path creating missing parents and calls `visitor` on every
+    /// selected tag, creating `create` where the final node is missing
+    /// (vanilla `NbtPath.getOrCreate`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a path error when nothing could be selected, or the visitor's error.
+    pub fn update<E>(
+        &self,
+        tag: &mut NbtTag,
+        create: &NbtTag,
+        mut visitor: impl FnMut(&mut NbtTag) -> Result<(), E>,
+    ) -> Result<(), NbtPathUpdateError<E>> {
+        if self.nodes.is_empty() {
+            return Err(NbtPathUpdateError::Path(
+                NbtPathMutationError::NothingFound(String::new()),
+            ));
+        }
+        let mut captured: Option<E> = None;
+        let mut failed_at: Option<usize> = None;
+        let result = self.update_at(tag, 0, create, &mut failed_at, &mut |child| match visitor(
+            child,
+        ) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                captured = Some(error);
+                Err(NbtPathMutationError::TooDeep)
+            }
+        });
+        if let Some(error) = captured {
+            return Err(NbtPathUpdateError::Visitor(error));
+        }
+        match result {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                let end =
+                    failed_at.map_or(self.original.len(), |index| self.nodes[index].original_end);
+                Err(NbtPathUpdateError::Path(
+                    NbtPathMutationError::NothingFound(self.original[..end].to_owned()),
+                ))
+            }
+            Err(error) => Err(NbtPathUpdateError::Path(error)),
+        }
+    }
+
+    fn update_at(
+        &self,
+        tag: &mut NbtTag,
+        node_index: usize,
+        create: &NbtTag,
+        failed_at: &mut Option<usize>,
+        visitor: &mut dyn FnMut(&mut NbtTag) -> Result<bool, NbtPathMutationError>,
+    ) -> Result<bool, NbtPathMutationError> {
+        let entry = &self.nodes[node_index];
+        let last = node_index + 1 == self.nodes.len();
+        let preferred_child = if last {
+            create.clone()
+        } else {
+            self.nodes[node_index + 1]
+                .node
+                .create_preferred_parent_tag()
+        };
+        let mut deeper_found = false;
+        let found = entry
+            .node
+            .get_or_create_tag(tag, &preferred_child, |child| {
+                let found = if last {
+                    visitor(child)?
+                } else {
+                    self.update_at(child, node_index + 1, create, failed_at, visitor)?
+                };
+                deeper_found |= found;
+                Ok(found)
+            })?;
+        if !found && failed_at.is_none() {
+            *failed_at = Some(node_index);
+        }
+        Ok(found && deeper_found)
     }
 
     fn set_at(
@@ -383,6 +510,123 @@ impl NbtPathNode {
                 visit_indexed_collection_element(parent, *index, visitor)
             }
             Self::MatchElement(pattern) => visit_matching_list_elements(parent, pattern, visitor),
+        }
+    }
+
+    /// Removes what this node selects inside `parent` (vanilla `Node.clear`).
+    fn clear_tag(&self, parent: &mut NbtTag) -> usize {
+        match self {
+            Self::CompoundChild(name) => {
+                let NbtTag::Compound(compound) = parent else {
+                    return 0;
+                };
+                usize::from(compound.remove(name).is_some())
+            }
+            Self::MatchObject { name, pattern } => {
+                let NbtTag::Compound(compound) = parent else {
+                    return 0;
+                };
+                if compound
+                    .get(name)
+                    .is_some_and(|child| compound_pattern_matches(pattern, child))
+                {
+                    compound.remove(name);
+                    1
+                } else {
+                    0
+                }
+            }
+            Self::MatchRootObject(_) => 0,
+            Self::AllElements => {
+                if collection_len(parent).is_some_and(|len| len > 0) {
+                    clear_collection(parent);
+                    1
+                } else {
+                    0
+                }
+            }
+            Self::IndexedElement(index) => {
+                let Some(len) = collection_len(parent) else {
+                    return 0;
+                };
+                let Some(actual) = actual_collection_index(len, *index) else {
+                    return 0;
+                };
+                let Some(mut elements) = collection_elements_for_mutation(parent) else {
+                    return 0;
+                };
+                elements.remove(actual);
+                replace_collection(parent, elements);
+                1
+            }
+            Self::MatchElement(pattern) => {
+                let NbtTag::List(list) = parent else {
+                    return 0;
+                };
+                let elements = list_as_tags(list);
+                let before = elements.len();
+                let kept: Vec<NbtTag> = elements
+                    .into_iter()
+                    .filter(|element| !compound_pattern_matches(pattern, element))
+                    .collect();
+                let removed = before - kept.len();
+                if removed > 0 {
+                    *list = NbtList::from(kept);
+                }
+                removed
+            }
+        }
+    }
+
+    /// Calls `visitor` on every existing child this node selects, without creating any.
+    fn visit_existing(&self, parent: &mut NbtTag, visitor: &mut dyn FnMut(&mut NbtTag)) {
+        match self {
+            Self::CompoundChild(name) => {
+                if let NbtTag::Compound(compound) = parent
+                    && let Some(child) = compound.get_mut(name)
+                {
+                    visitor(child);
+                }
+            }
+            Self::MatchObject { name, pattern } => {
+                if let NbtTag::Compound(compound) = parent
+                    && let Some(child) = compound.get_mut(name)
+                    && compound_pattern_matches(pattern, child)
+                {
+                    visitor(child);
+                }
+            }
+            Self::MatchRootObject(pattern) => {
+                if compound_pattern_matches(pattern, parent) {
+                    visitor(parent);
+                }
+            }
+            Self::AllElements | Self::IndexedElement(_) | Self::MatchElement(_) => {
+                let Some(mut elements) = collection_elements_for_mutation(parent) else {
+                    return;
+                };
+                let selected: Vec<usize> = match self {
+                    Self::AllElements => (0..elements.len()).collect(),
+                    Self::IndexedElement(wanted) => {
+                        actual_collection_index(elements.len(), *wanted)
+                            .into_iter()
+                            .collect()
+                    }
+                    Self::MatchElement(pattern) => (0..elements.len())
+                        .filter(|index| compound_pattern_matches(pattern, &elements[*index]))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let mut changed = false;
+                for index in selected {
+                    let before = elements[index].clone();
+                    visitor(&mut elements[index]);
+                    changed |= elements[index] != before;
+                }
+                if changed {
+                    replace_collection(parent, elements);
+                }
+            }
         }
     }
 

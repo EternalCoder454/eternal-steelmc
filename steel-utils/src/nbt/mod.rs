@@ -14,8 +14,8 @@ pub use glam::{
     mat4_from_nbt_tag, quat_from_nbt_tag, quat_to_nbt_tag, vec3_from_nbt_tag, vec3_to_nbt_tag,
 };
 pub use path::{
-    NbtPath, NbtPathError, NbtPathErrorKind, NbtPathMutationError, parse_nbt_path,
-    parse_nbt_path_argument,
+    NbtPath, NbtPathError, NbtPathErrorKind, NbtPathMutationError, NbtPathUpdateError,
+    parse_nbt_path, parse_nbt_path_argument,
 };
 pub use snbt::{
     SnbtError, SnbtErrorKind, SnbtNumberType, parse_snbt, parse_snbt_argument, parse_snbt_compound,
