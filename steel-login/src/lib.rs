@@ -11,6 +11,8 @@
 
 mod authentication;
 mod connection;
+mod eternal_guest; // Eternal
+
 mod handlers;
 mod pre_play_state;
 mod tcp_client;
@@ -23,4 +25,5 @@ pub use steel_core::player::{ClientInformation, GameProfile, is_valid_player_nam
 
 // Connection types
 pub use connection::JavaConnection;
+pub use eternal_guest::GuestLogin; // Eternal
 pub use tcp_client::{ConnectionUpdate, JavaTcpClient, ServerConnectionSession};

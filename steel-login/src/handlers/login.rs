@@ -50,6 +50,10 @@ impl JavaTcpClient {
         profile: GameProfile,
         reader_encryption: Option<[u8; 16]>,
     ) -> ConnectionAction {
+        // Eternal: guests may not take a connected player's name or UUID.
+        if self.eternal_refuse_taken(&profile).await {
+            return ConnectionAction::none();
+        }
         // Reject full-server logins before evicting an existing session.
         if self.server.is_player_limit_reached(profile.id()) {
             self.kick(TextComponent::translated(
@@ -82,7 +86,7 @@ impl JavaTcpClient {
             return ConnectionAction::none();
         }
 
-        if self.server.config.encryption {
+        if self.eternal_encryption() {
             let sequence_result = self.pre_play_state.lock().wait_for_key(requested_username);
             if let Err(error) = sequence_result {
                 return self.reject_unexpected_packet(error).await;
@@ -95,7 +99,7 @@ impl JavaTcpClient {
                 String::new(),
                 &self.server.key_store.public_key_der,
                 challenge,
-                self.server.config.online_mode,
+                self.eternal_online(),
             ))
             .await;
             return ConnectionAction::none();
@@ -141,7 +145,7 @@ impl JavaTcpClient {
             () = self.cancel_token.cancelled() => return ConnectionAction::none(),
         }
 
-        let profile = if self.server.config.online_mode {
+        let profile = if self.eternal_online() {
             let server_hash = &Sha1::new()
                 .chain_update(secret_key)
                 .chain_update(&self.server.key_store.public_key_der)
@@ -152,7 +156,7 @@ impl JavaTcpClient {
             match mojang_authenticate(
                 &requested_username,
                 &server_hash,
-                self.server.config.auth_server.as_deref(),
+                self.eternal_auth_server(),
             )
             .await
             {

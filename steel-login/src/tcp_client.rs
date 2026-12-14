@@ -230,6 +230,8 @@ pub struct JavaTcpClient {
 
     pub(crate) pre_play_state: SyncMutex<PrePlayState>,
     pub(crate) login_deadline: AtomicCell<Option<LoginDeadline>>,
+    /// Eternal: set for LAN guests; see `eternal_guest`.
+    pub(crate) guest_login: std::sync::OnceLock<crate::eternal_guest::GuestLogin>,
     task_tracker: TaskTracker,
 }
 
@@ -301,6 +303,7 @@ impl JavaTcpClient {
             connection_updated: Arc::new(Notify::new()),
             pre_play_state: SyncMutex::new(PrePlayState::new()),
             login_deadline: AtomicCell::new(None),
+            guest_login: std::sync::OnceLock::new(),
             task_tracker,
         };
 
