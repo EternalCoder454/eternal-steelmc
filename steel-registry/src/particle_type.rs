@@ -62,6 +62,16 @@ impl ParticleType {
     }
 }
 
+impl ParticleType {
+    /// Type key of the options payload this particle type carries.
+    ///
+    /// Eternal: lets commands decode particle options without a per-type table.
+    #[must_use]
+    pub const fn options_type_key(&self) -> DowncastTypeKey {
+        self.expected_type_key
+    }
+}
+
 impl Debug for ParticleType {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter

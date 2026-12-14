@@ -122,6 +122,7 @@ pub(crate) struct StructurePlaceSettings<'a> {
     pub(crate) liquid_settings: LiquidSettingsData,
 }
 
+mod live;
 mod loading;
 mod placement;
 mod processors;
@@ -129,3 +130,5 @@ mod state_transforms;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use live::LivePlacement;
