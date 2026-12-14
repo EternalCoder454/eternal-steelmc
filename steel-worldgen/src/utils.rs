@@ -57,7 +57,11 @@ pub(crate) fn column_base_height<N: DimensionNoises>(
     ocean_floor: bool,
 ) -> i32 {
     let estimate = preliminary_surface_level::<N>(noises, cache, x, z);
-    let max_y = (estimate + 16).min(N::Settings::MIN_Y + N::Settings::HEIGHT - 1);
+    let top = N::Settings::MIN_Y + N::Settings::HEIGHT - 1;
+    // Eternal: a terrain hook can raise the surface past the estimate.
+    let hooked = crate::eternal_hooks::Scope::new(noises)
+        .is_some_and(|hook| hook.hooks_final_density());
+    let max_y = if hooked { top } else { (estimate + 16).min(top) };
     iterate_noise_column_capped::<N>(cache, noises, aquifer, x, z, max_y, ocean_floor)
 }
 /// Single-point `getInterpolatedDensity`. Exposed for `GenerationContext`.
@@ -113,6 +117,8 @@ pub(crate) fn find_solid_block_below_air<N: DimensionNoises>(
     let z1 = z0 + cell_w;
 
     let interp_count = N::interpolated_count();
+    // Eternal: terrain hook scope, `None` unless a world session installed one.
+    let mut hook = crate::eternal_hooks::Scope::new(noises);
 
     let mut c000 = [0.0_f32; MAX_INTERP];
     let mut c100 = [0.0_f32; MAX_INTERP];
@@ -205,6 +211,11 @@ pub(crate) fn find_solid_block_below_air<N: DimensionNoises>(
                 pos_y,
                 0,
             );
+            // Eternal: the session's terrain hook.
+            let density = match hook.as_mut() {
+                Some(hook) => hook.final_density(block_x, pos_y, block_z, density),
+                None => density,
+            };
             let state =
                 aquifer.compute_substance(noises, block_x, pos_y, block_z, f64::from(density));
             let is_air = matches!(state, AquiferResult::Air);
@@ -276,6 +287,8 @@ fn iterate_noise_column_capped<N: DimensionNoises>(
     let z1 = z0 + cell_w;
 
     let interp_count = N::interpolated_count();
+    // Eternal: terrain hook scope, `None` unless a world session installed one.
+    let mut hook = crate::eternal_hooks::Scope::new(noises);
 
     let mut c000 = [0.0_f32; MAX_INTERP];
     let mut c100 = [0.0_f32; MAX_INTERP];
@@ -369,6 +382,11 @@ fn iterate_noise_column_capped<N: DimensionNoises>(
                 pos_y,
                 0,
             );
+            // Eternal: the session's terrain hook.
+            let density = match hook.as_mut() {
+                Some(hook) => hook.final_density(block_x, pos_y, block_z, density),
+                None => density,
+            };
 
             // Use aquifer to determine block state (matches vanilla's getInterpolatedState)
             let opaque = match aquifer.compute_substance(
@@ -419,6 +437,8 @@ fn interpolated_density<N: DimensionNoises>(
     let z1 = z0 + cell_w;
 
     let interp_count = N::interpolated_count();
+    // Eternal: terrain hook scope, `None` unless a world session installed one.
+    let mut hook = crate::eternal_hooks::Scope::new(noises);
 
     let mut c000 = [0.0_f32; MAX_INTERP];
     let mut c100 = [0.0_f32; MAX_INTERP];
@@ -482,5 +502,9 @@ fn interpolated_density<N: DimensionNoises>(
         );
     }
 
-    noises.combine_interpolated(&mut *cache, &interpolated[..interp_count], 0, y, 0)
+    let density = noises.combine_interpolated(&mut *cache, &interpolated[..interp_count], 0, y, 0);
+    match hook.as_mut() {
+        Some(hook) => hook.final_density(x, y, z, density),
+        None => density,
+    }
 }

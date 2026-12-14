@@ -30,6 +30,8 @@ impl Server {
             (tick_manager.tick_count, runs_normally)
         };
         self.server_tick_changed.notify_waiters();
+        // Eternal: the integrated server's plugins, if the world has any.
+        steel_worldgen::eternal_hooks::notify_tick(tick_count);
         (tick_count, runs_normally)
     }
 

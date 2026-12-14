@@ -13,6 +13,7 @@ use steel_utils::BlockPos;
 use steel_utils::climate::{Parameter, ParameterPoint, TargetPoint, quantize_coord};
 use steel_utils::random::{Random, xoroshiro::Xoroshiro};
 use steel_worldgen::density_functions::overworld::{self, OverworldColumnCache, OverworldNoises};
+use steel_worldgen::eternal_hooks;
 use steel_worldgen::noise_parameters::get_noise_parameters;
 
 /// Climate sampler for the overworld using compiled density functions.
@@ -71,6 +72,22 @@ impl OverworldClimateSampler {
         let erosion = overworld::router_erosion(&self.noises, cache, block_x, block_y, block_z);
         let depth = overworld::router_depth(&self.noises, cache, block_x, block_y, block_z);
         let weirdness = overworld::router_ridges(&self.noises, cache, block_x, block_y, block_z);
+        // Eternal: the session's climate hooks, off unless a plugin set them.
+        let (temp, humidity, cont, erosion, depth, weirdness) = if eternal_hooks::active() {
+            use eternal_hooks::RouterEntry as E;
+            let (x, y, z) = (block_x as i32, block_y as i32, block_z as i32);
+            let mut hook = |entry, v| eternal_hooks::climate(&*self.noises, cache, entry, x, y, z, v);
+            (
+                hook(E::Temperature, temp),
+                hook(E::Vegetation, humidity),
+                hook(E::Continentalness, cont),
+                hook(E::Erosion, erosion),
+                hook(E::Depth, depth),
+                hook(E::Ridges, weirdness),
+            )
+        } else {
+            (temp, humidity, cont, erosion, depth, weirdness)
+        };
 
         TargetPoint::new(
             quantize_coord(f64::from(temp)),

@@ -316,7 +316,17 @@ impl<N: DimensionNoises> NoiseChunk<N> {
             );
         }
 
-        let air_channels = N::final_density_nonpositive_channels();
+        // Eternal: a terrain hook may make any block solid, so the vanilla
+        // air-skip proof no longer holds while one is installed.
+        let mut hook = crate::eternal_hooks::Scope::new(noises);
+        let air_channels = if hook
+            .as_ref()
+            .is_some_and(crate::eternal_hooks::Scope::hooks_final_density)
+        {
+            None
+        } else {
+            N::final_density_nonpositive_channels()
+        };
         let mut air_cells = vec![false; cell_count_y];
         let y_count = cell_height as usize;
         debug_assert!(y_count <= MAX_CELL_HEIGHT);
@@ -526,6 +536,16 @@ impl<N: DimensionNoises> NoiseChunk<N> {
                                 // values inside a structure's pieces.
                                 if let Some(samples) = &beard_column {
                                     density += samples[cell_y_idx * y_count + y_in_cell as usize];
+                                }
+
+                                // Eternal: the session's terrain hook.
+                                if let Some(hook) = hook.as_mut() {
+                                    density = hook.final_density(
+                                        first_cell_x * cell_width + local_x as i32,
+                                        world_y,
+                                        first_cell_z * cell_width + local_z as i32,
+                                        density,
+                                    );
                                 }
 
                                 place_block(

@@ -856,6 +856,11 @@ impl Server {
         // Spawn chunk postprocessing can evaluate loot. Bind domain services first,
         // then initialize spawns in primary-first construction order.
         for world in spawn_worlds {
+            // Eternal: tell the integrated server's plugins this world loaded.
+            steel_worldgen::eternal_hooks::notify_world_loaded(
+                &world.key.to_string(),
+                world.seed(),
+            );
             world.initialize_spawn_if_needed().await.map_err(|error| {
                 format!("failed to initialize spawn for {}: {error}", world.key)
             })?;

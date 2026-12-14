@@ -10,6 +10,8 @@ pub use steel_utils::{BlockStateId, random};
 pub mod biomes;
 /// Density function system for world generation.
 pub mod density;
+/// Eternal: hooks a host installs to reshape generation.
+pub mod eternal_hooks;
 /// Noise generation utilities for world generation.
 pub mod noise;
 /// `state_resolver`
