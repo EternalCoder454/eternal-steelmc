@@ -76,7 +76,8 @@ impl OverworldClimateSampler {
         let (temp, humidity, cont, erosion, depth, weirdness) = if eternal_hooks::active() {
             use eternal_hooks::RouterEntry as E;
             let (x, y, z) = (block_x as i32, block_y as i32, block_z as i32);
-            let mut hook = |entry, v| eternal_hooks::climate(&*self.noises, cache, entry, x, y, z, v);
+            let mut hook =
+                |entry, v| eternal_hooks::climate(&*self.noises, cache, entry, x, y, z, v);
             (
                 hook(E::Temperature, temp),
                 hook(E::Vegetation, humidity),

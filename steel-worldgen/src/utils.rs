@@ -59,9 +59,13 @@ pub(crate) fn column_base_height<N: DimensionNoises>(
     let estimate = preliminary_surface_level::<N>(noises, cache, x, z);
     let top = N::Settings::MIN_Y + N::Settings::HEIGHT - 1;
     // Eternal: a terrain hook can raise the surface past the estimate.
-    let hooked = crate::eternal_hooks::Scope::new(noises)
-        .is_some_and(|hook| hook.hooks_final_density());
-    let max_y = if hooked { top } else { (estimate + 16).min(top) };
+    let hooked =
+        crate::eternal_hooks::Scope::new(noises).is_some_and(|hook| hook.hooks_final_density());
+    let max_y = if hooked {
+        top
+    } else {
+        (estimate + 16).min(top)
+    };
     iterate_noise_column_capped::<N>(cache, noises, aquifer, x, z, max_y, ocean_floor)
 }
 /// Single-point `getInterpolatedDensity`. Exposed for `GenerationContext`.

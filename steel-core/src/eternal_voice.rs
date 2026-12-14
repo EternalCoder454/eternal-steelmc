@@ -12,6 +12,7 @@ use crate::player::Player;
 
 /// Answers client plugin messages.
 pub trait PayloadHandler: Send + Sync {
+    /// Handles one message `player` sent on `channel`.
     fn handle(&self, player: &Player, channel: &str, data: &[u8]);
 }
 

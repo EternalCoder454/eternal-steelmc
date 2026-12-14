@@ -91,8 +91,12 @@ mod tests {
     use super::*;
 
     fn profile(name: &str) -> GameProfile {
-        GameProfile::new(steel_core::player::offline_uuid(name), name.to_owned(), Vec::new())
-            .expect("valid name")
+        GameProfile::new(
+            steel_core::player::offline_uuid(name),
+            name.to_owned(),
+            Vec::new(),
+        )
+        .expect("valid name")
     }
 
     #[test]
