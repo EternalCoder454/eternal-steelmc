@@ -9,11 +9,15 @@ mod item;
 mod item_predicate;
 mod message;
 mod nbt;
+mod particle;
 mod permission;
+mod place_args;
 mod profile;
 mod queue;
+mod region_arguments; // Eternal: column_pos and biome arguments
 mod runtime;
 mod score;
+mod scoreboard_args;
 mod selector;
 mod source;
 mod structure;
@@ -49,6 +53,7 @@ pub(crate) use runtime::{
     SteelSuggestionContext, argument, literal,
 };
 pub(crate) use score::{IntRange, ScoreHolderArgument, ScoreHolderWildcard};
+pub(crate) use scoreboard_args::{display_slot, nbt_tag, objective_criteria, operation, style};
 #[cfg(test)]
 pub(crate) use selector::parse_entity_selector_text;
 pub(crate) use source::{

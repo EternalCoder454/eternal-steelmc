@@ -232,9 +232,11 @@ async fn test_server_with_worlds(
     .await
 }
 
+mod command_perf;
 mod connection_lifecycle;
 mod perf;
 mod player_limit;
+mod region_commands; // Eternal: /clone, /fillbiome, /forceload
 
 #[test]
 #[expect(

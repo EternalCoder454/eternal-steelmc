@@ -18,7 +18,7 @@ use super::super::{
     registration::CommandRegistration,
 };
 use super::execute::{ensure_region_chunks_block_ticking, loaded_block_position};
-use crate::world::World;
+use crate::{chunk::gameplay_chunk_lookup_cache::GameplayChunkLookupCacheScope, world::World};
 
 type Builder = CommandNodeBuilder<CommandSource, SteelCommandRuntime>;
 
@@ -154,7 +154,17 @@ fn fill_blocks(
 
     let air = BlockInput::from_state(vanilla_blocks::AIR.default_state());
     let flags = placement_flags(strict);
-    let mut updated_positions = Vec::new();
+    // Eternal: the fill reads six neighbours per block in two passes; one scope keeps the
+    // holders of the chunks it touches instead of hashing the chunk map each time. The tick
+    // thread owns the chunk map's membership for the whole command, as for a world tick phase.
+    let _lookup_scope = (!GameplayChunkLookupCacheScope::is_active_for(&world.chunk_map))
+        .then(|| GameplayChunkLookupCacheScope::enter(&world.chunk_map));
+    // Eternal: one entry per changed block, so size it once (capped for huge limits).
+    let mut updated_positions = if strict {
+        Vec::new()
+    } else {
+        Vec::with_capacity(usize::try_from(area).unwrap_or(0).min(1 << 22))
+    };
     let mut count = 0;
 
     for z in region.min_z()..=region.max_z() {
@@ -367,6 +377,67 @@ mod tests {
         );
     }
 
+    /// Eternal: every mode over a region that crosses a chunk and a section border gives the
+    /// per-block result the mode defines, with the lookup scope in place.
+    #[test]
+    fn every_mode_across_chunk_and_section_borders() {
+        init_vanilla_registry();
+        init_behaviors();
+        init_block_entities();
+        let world_fixture = fresh_test_world("fill_borders");
+        let world = &world_fixture.world;
+        for cx in 0..=1 {
+            for cz in 0..=1 {
+                insert_ready_full_chunk(world, ChunkPos::new(cx, cz));
+            }
+        }
+        // x 12..=19 and z 12..=19 cross the chunk border, y 12..=19 the section border.
+        let region =
+            BoundingBox::from_corners(BlockPos::new(12, 12, 12), BlockPos::new(19, 19, 19));
+        let target = BlockInput::from_state(vanilla_blocks::GLASS.default_state());
+        let stone = vanilla_blocks::STONE.default_state();
+        let boundary = |pos: BlockPos| {
+            [pos.x(), pos.y(), pos.z()]
+                .iter()
+                .any(|c| *c == 12 || *c == 19)
+        };
+        for (mode, expected, count) in [
+            (FillMode::Replace, 0_u8, 512),
+            (FillMode::Outline, 1, 512 - 216),
+            (FillMode::Hollow, 2, 512),
+            (FillMode::Destroy, 0, 512),
+        ] {
+            for z in 10..=21 {
+                for y in 10..=21 {
+                    for x in 10..=21 {
+                        world.set_block(BlockPos::new(x, y, z), stone, UpdateFlags::UPDATE_NONE);
+                    }
+                }
+            }
+            let result = fill_blocks(world, region, &target, mode, FillSelection::All, false);
+            assert_eq!(result, Ok(count), "{expected}");
+            for z in 10..=21 {
+                for y in 10..=21 {
+                    for x in 10..=21 {
+                        let pos = BlockPos::new(x, y, z);
+                        let block = world.get_block_state(pos).get_block();
+                        let inside = region.contains(pos.0);
+                        let want = if !inside {
+                            &vanilla_blocks::STONE
+                        } else {
+                            match expected {
+                                1 if !boundary(pos) => &vanilla_blocks::STONE,
+                                2 if !boundary(pos) => &vanilla_blocks::AIR,
+                                _ => &vanilla_blocks::GLASS,
+                            }
+                        };
+                        assert_eq!(block, want, "{pos:?} mode {expected}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn replace_filter_only_changes_matching_blocks() {
         let origin = BlockPos::new(5, 64, 5);
@@ -482,6 +553,45 @@ mod tests {
             .is_err()
         );
         assert!(world.get_block_state(first).is_air());
+    }
+
+    /// Eternal: the integrated server lifts `max_block_modifications`, so a 152
+    /// block cube (3.5 million blocks) has to finish. Prints time and memory.
+    #[test]
+    #[ignore = "slow: fills 3.5 million blocks"]
+    fn huge_fill_completes() {
+        let world_fixture = fresh_test_world("fill_huge");
+        init_vanilla_registry();
+        init_behaviors();
+        init_block_entities();
+        let world = &world_fixture.world;
+        for cx in -1..=10 {
+            for cz in -1..=10 {
+                insert_ready_full_chunk(world, ChunkPos::new(cx, cz));
+            }
+        }
+        assert!(world.set_game_rule(&vanilla_game_rules::MAX_BLOCK_MODIFICATIONS, i32::MAX));
+        let target = BlockInput::from_state(vanilla_blocks::STONE.default_state());
+        let from = BlockPos::new(0, 0, 0);
+        let started = std::time::Instant::now();
+        let result = fill_blocks(
+            world,
+            BoundingBox::from_corners(from, from.offset(151, 151, 151)),
+            &target,
+            FillMode::Replace,
+            FillSelection::All,
+            false,
+        );
+        println!("huge fill: {result:?} in {:?}", started.elapsed());
+        println!(
+            "{}",
+            std::fs::read_to_string("/proc/self/status")
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("VmHWM"))
+                .collect::<String>()
+        );
+        assert_eq!(result, Ok(152 * 152 * 152));
     }
 
     #[test]

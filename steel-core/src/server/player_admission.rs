@@ -297,6 +297,8 @@ impl Server {
         // player's profile. Vanilla publishes player info before adding the player to
         // the level, which can immediately start entity tracking for existing players.
         self.sync_tab_list(&player);
+        // Eternal: joiners need the domain's displayed scoreboards.
+        self.send_scoreboard_to_player(&player);
         let admitted = player.spawn(pos, rotation, ResetReason::InitialJoin);
         if !admitted {
             let _ = self.remove_online_player_sync(&player);

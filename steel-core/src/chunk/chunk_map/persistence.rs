@@ -3,9 +3,42 @@ use super::{
     ClearedBlockEntities, FinalizedBlockEntityUnload, FxHashSet, instrument, io, mem,
 };
 use crate::chunk_saver::PreparedChunkSave;
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
+use steel_utils::ChunkPos;
 use tokio::sync::oneshot;
 
+/// Eternal: chunks `save_all_chunks` encodes and writes at once.
+const SAVE_ALL_CONCURRENCY: usize = 64;
+
+type SaveAllDone = (Arc<ChunkHolder>, Vec<i32>, io::Result<bool>);
+
 impl ChunkMap {
+    /// Eternal: what `save_all_chunks` does with one finished save.
+    fn finish_save_all_chunk(
+        self: &Arc<Self>,
+        (holder, handled_runtime_entity_ids, result): SaveAllDone,
+        covered_chunk_positions: &mut FxHashSet<ChunkPos>,
+        saved_count: &mut usize,
+    ) {
+        let chunk_pos = holder.get_pos();
+        match result {
+            Ok(true) => {
+                self.world_gen_context
+                    .world()
+                    .entity_manager()
+                    .on_chunk_saved(chunk_pos, &handled_runtime_entity_ids);
+                covered_chunk_positions.insert(chunk_pos);
+                *saved_count += 1;
+            }
+            Ok(false) => Self::mark_chunk_dirty_for_save_retry(&holder),
+            Err(e) => {
+                tracing::error!(chunk = ?chunk_pos, "Failed to save chunk: {e}");
+                Self::mark_chunk_dirty_for_save_retry(&holder);
+            }
+        }
+    }
+
     async fn prepare_chunk_save_on_pool(
         self: &Arc<Self>,
         chunk_holder: &Arc<ChunkHolder>,
@@ -240,6 +273,7 @@ impl ChunkMap {
             chunks
         };
         let mut covered_chunk_positions = FxHashSet::default();
+        let mut in_flight = FuturesUnordered::new();
 
         tracing::info!(chunk_count = all_chunks.len(), "Saving chunks");
 
@@ -278,28 +312,29 @@ impl ChunkMap {
                 prepared
             };
 
+            // Eternal: encodes overlap on the chunk encoding pool (the region write
+            // lock still orders the writes), instead of one chunk at a time.
             let mut prepared = prepared;
             let handled_runtime_entity_ids = mem::take(&mut prepared.handled_runtime_entity_ids);
-            let world = self.world_gen_context.world();
-            let _save_dependency = holder.add_save_dependency();
-            match self
-                .storage
-                .save_chunk_data(prepared, self.chunk_encoding_pool.as_ref())
-                .await
+            let save_dependency = holder.add_save_dependency();
+            let map = Arc::clone(self);
+            let holder = Arc::clone(holder);
+            in_flight.push(async move {
+                let _save_dependency = save_dependency;
+                let result = map
+                    .storage
+                    .save_chunk_data(prepared, map.chunk_encoding_pool.as_ref())
+                    .await;
+                (holder, handled_runtime_entity_ids, result)
+            });
+            if in_flight.len() >= SAVE_ALL_CONCURRENCY
+                && let Some(done) = in_flight.next().await
             {
-                Ok(true) => {
-                    world
-                        .entity_manager()
-                        .on_chunk_saved(chunk_pos, &handled_runtime_entity_ids);
-                    covered_chunk_positions.insert(chunk_pos);
-                    saved_count += 1;
-                }
-                Ok(false) => Self::mark_chunk_dirty_for_save_retry(holder),
-                Err(e) => {
-                    tracing::error!(chunk = ?holder.get_pos(), "Failed to save chunk: {e}");
-                    Self::mark_chunk_dirty_for_save_retry(holder);
-                }
+                self.finish_save_all_chunk(done, &mut covered_chunk_positions, &mut saved_count);
             }
+        }
+        while let Some(done) = in_flight.next().await {
+            self.finish_save_all_chunk(done, &mut covered_chunk_positions, &mut saved_count);
         }
 
         let world = self.world_gen_context.world();

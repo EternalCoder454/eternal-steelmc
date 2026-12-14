@@ -2,7 +2,9 @@
 
 pub mod advancement;
 mod clear;
+mod clone; // Eternal
 mod damage;
+mod data; // Eternal
 mod defaultgamemode;
 mod difficulty;
 mod domain;
@@ -12,7 +14,9 @@ mod enchant;
 mod execute;
 mod experience;
 mod fill;
+mod fillbiome; // Eternal
 mod fly;
+mod forceload; // Eternal
 pub(crate) mod gamemode;
 mod gamerule;
 mod give;
@@ -23,18 +27,22 @@ mod list;
 mod locate;
 mod msg;
 mod operator;
+mod particle;
 mod perf;
 mod perms;
+mod place;
 mod playsound;
 mod position;
 mod reload;
 mod return_command;
 mod say;
+mod scoreboard; // Eternal
 mod seed;
 mod setblock;
 mod setidletimeout;
 mod setworldspawn;
 mod spawnpoint;
+mod spreadplayers;
 mod stop;
 mod stopsound;
 mod summon;
@@ -128,6 +136,14 @@ pub(crate) fn create_registered_dispatcher(
     builder.register(worldborder::registration())?;
     builder.register(invsee::registration()?)?;
     builder.register(transfer::registration())?;
+    builder.register(particle::registration())?; // Eternal
+    builder.register(place::registration())?; // Eternal
+    builder.register(spreadplayers::registration())?; // Eternal
+    builder.register(clone::registration())?; // Eternal
+    builder.register(fillbiome::registration())?; // Eternal
+    builder.register(forceload::registration())?; // Eternal
+    builder.register(data::registration())?; // Eternal
+    builder.register(scoreboard::registration())?; // Eternal
     builder.extend(extension_commands.into_inner())?;
     builder.build_with_permissions()
 }
@@ -223,7 +239,15 @@ mod tests {
                 "weather",
                 "worldborder",
                 "invsee",
-                "transfer"
+                "transfer",
+                "particle",
+                "place",
+                "spreadplayers",
+                "clone",
+                "fillbiome",
+                "forceload",
+                "data",
+                "scoreboard"
             ]
         );
 

@@ -8,6 +8,7 @@ mod c_block_event;
 mod c_block_update;
 mod c_bundle_delimiter;
 mod c_change_difficulty;
+mod c_chunks_biomes; // Eternal: /fillbiome
 mod c_clear_titles;
 mod c_command_suggestions;
 mod c_commands;
@@ -44,6 +45,7 @@ mod c_remove_mob_effect;
 mod c_remove_player_info;
 mod c_respawn;
 mod c_rotate_head;
+mod c_scoreboard;
 mod c_section_blocks_update;
 mod c_select_advancements_tab;
 mod c_set_action_bar_text;
@@ -118,6 +120,7 @@ pub use c_block_event::CBlockEvent;
 pub use c_block_update::CBlockUpdate;
 pub use c_bundle_delimiter::CBundleDelimiter;
 pub use c_change_difficulty::CChangeDifficulty;
+pub use c_chunks_biomes::{CChunksBiomes, ChunkBiomeData}; // Eternal: /fillbiome
 pub use c_clear_titles::CClearTitles;
 pub use c_command_suggestions::{CCommandSuggestions, SuggestionEntry};
 pub use c_commands::{
@@ -167,6 +170,9 @@ pub use c_remove_mob_effect::CRemoveMobEffect;
 pub use c_remove_player_info::CRemovePlayerInfo;
 pub use c_respawn::CRespawn;
 pub use c_rotate_head::CRotateHead;
+pub use c_scoreboard::{
+    CResetScore, CSetDisplayObjective, CSetObjective, CSetScore, ObjectiveMethod, ScoreNumberFormat,
+};
 pub use c_section_blocks_update::{BlockChange, CSectionBlocksUpdate};
 pub use c_select_advancements_tab::CSelectAdvancementsTab;
 pub use c_set_action_bar_text::CSetActionBarText;
