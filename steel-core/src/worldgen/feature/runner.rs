@@ -187,6 +187,59 @@ impl FeatureDecorationRunner {
         }
     }
 
+    /// Pomme: [`Self::decorate`] for a distant-terrain preview: only the
+    /// features of the steps `keep` names and the structures of those
+    /// `structures` names. Each feature seeds its own random from the step
+    /// and its index, so a skipped step leaves the others placing what they
+    /// would have. Not part of upstream SteelMC.
+    pub(crate) fn decorate_preview(
+        &self,
+        region: &mut WorldGenRegion<'_>,
+        registry: &Registry,
+        seed: i64,
+        biome_zoom_seed: i64,
+        keep: fn(usize) -> bool,
+        structures: fn(usize) -> bool,
+    ) {
+        let center = region.center();
+        let origin = BlockPos::new(center.0.x * 16, region.min_y(), center.0.y * 16);
+        let possible_biomes = self.collect_possible_biome_ids(region);
+
+        let mut random = WorldgenRandom::from_seed(0);
+        let decoration_seed = random.set_decoration_seed(seed, origin.x(), origin.z());
+        let step_count = DECORATION_STEP_COUNT.max(self.sorter.step_count());
+
+        for step in 0..step_count {
+            if structures(step) {
+                Self::place_structures_for_step(
+                    region,
+                    registry,
+                    decoration_seed,
+                    &mut random,
+                    step,
+                    biome_zoom_seed,
+                );
+            }
+            if !keep(step) {
+                continue;
+            }
+            let Some(step_features) = self.sorter.step(step) else {
+                continue;
+            };
+            Self::place_features_for_step(
+                region,
+                registry,
+                decoration_seed,
+                &mut random,
+                origin,
+                step,
+                step_features,
+                &possible_biomes,
+                biome_zoom_seed,
+            );
+        }
+    }
+
     pub(super) fn collect_possible_biome_ids(&self, region: &WorldGenRegion<'_>) -> Vec<usize> {
         let center = region.center();
         let mut seen = vec![false; self.source_biome_lookup.len()];

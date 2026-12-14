@@ -40,7 +40,7 @@ impl<Phase> Clone for GenerationChunk<'_, Phase> {
 }
 
 impl<'a, Phase> GenerationChunk<'a, Phase> {
-    const fn from_chunk(chunk: &'a Chunk) -> Self {
+    pub(super) const fn from_chunk(chunk: &'a Chunk) -> Self {
         Self {
             chunk,
             phase: PhantomData,

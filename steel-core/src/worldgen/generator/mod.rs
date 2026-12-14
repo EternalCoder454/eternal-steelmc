@@ -4,6 +4,7 @@ pub mod context;
 mod empty;
 mod flat;
 mod generation_chunk;
+mod preview;
 pub mod registry;
 mod surface_biomes;
 pub(crate) mod vanilla;
@@ -13,6 +14,7 @@ pub use flat::FlatChunkGenerator;
 #[cfg(feature = "benchmark-support")]
 pub use generation_chunk::benchmark_support as generation_benchmark_support;
 pub use generation_chunk::{GenerationChunk, TerrainPhase};
+pub use preview::{generate_decorated_preview, generate_terrain_preview};
 pub use vanilla::{
     NoiseSpawnTarget, SteelPostNoiseState, VanillaGenerator, VanillaPostNoiseStateType,
 };
