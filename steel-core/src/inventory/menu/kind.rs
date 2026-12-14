@@ -133,6 +133,16 @@ pub trait MenuKind: ErasedType + Send + Sync {
         true
     }
 
+    /// Eternal: a merchant menu's trade selection (vanilla `setSelectionHint` + `tryMoveItems`).
+    fn on_select_trade(
+        &mut self,
+        _behavior: &mut MenuBehavior,
+        _guard: &mut ContainerLockGuard,
+        _index: i32,
+        _player: &Player,
+    ) {
+    }
+
     /// Shift-click override. Return `Some` to fully handle the quick-move, or
     /// `None` to fall back to the route table.
     fn quick_move(

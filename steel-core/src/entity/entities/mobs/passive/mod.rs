@@ -6,6 +6,7 @@ mod mooshroom;
 mod pig;
 mod sheep;
 mod squid;
+mod villager; // Eternal
 
 pub use chicken::ChickenEntity;
 pub use cow::CowEntity;
@@ -13,3 +14,4 @@ pub use mooshroom::MushroomCowEntity;
 pub use pig::PigEntity;
 pub use sheep::SheepEntity;
 pub use squid::SquidEntity;
+pub use villager::VillagerEntity; // Eternal

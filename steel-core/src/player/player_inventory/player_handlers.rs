@@ -241,6 +241,18 @@ impl Player {
         self.finish_open_menu_callback(menu);
     }
 
+    /// Eternal: a villager trade selected in the merchant screen.
+    pub fn handle_select_trade_packet(&self, index: i32) {
+        self.reset_last_action_time();
+        let Ok(mut menu) = self.take_open_menu_for_callback(None) else {
+            return;
+        };
+        if menu.still_valid(self) {
+            menu.select_trade(index, self);
+        }
+        self.finish_open_menu_callback(menu);
+    }
+
     /// Dispatches a container button click to the open menu.
     pub fn handle_container_button_click(&self, packet: SContainerButtonClick) {
         self.reset_last_action_time();

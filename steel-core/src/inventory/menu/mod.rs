@@ -152,6 +152,18 @@ impl Menu {
         accepted
     }
 
+    /// Eternal: forwards a merchant trade selection to the menu's kind.
+    pub fn select_trade(&mut self, index: i32, player: &Player) {
+        {
+            let Ok(mut guard) = self.behavior.lock_all_containers() else {
+                return;
+            };
+            let Self { behavior, kind, .. } = self;
+            kind.on_select_trade(behavior, &mut guard, index, player);
+        }
+        self.behavior.broadcast_changes(&player.connection);
+    }
+
     /// Called when the menu is closed. Hands the carried item and input sections
     /// back to the player, then runs the kind's cleanup. Items drop into the
     /// world if the player can't take them (see

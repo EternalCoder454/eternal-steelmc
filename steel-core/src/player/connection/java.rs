@@ -105,6 +105,7 @@ enum ScheduledPlayPacketKind {
     UseItemOn(SUseItemOn),
     UseItem(SUseItem),
     SetBeacon(SSetBeacon),
+    SelectTrade(steel_protocol::packets::game::SSelectTrade), // Eternal
     SetCarriedItem(SSetCarriedItem),
     Punch(SPunch),
     PlayerAction(SPlayerAction),
@@ -227,6 +228,7 @@ impl ScheduledPlayPacket {
             | ScheduledPlayPacketKind::CustomPayload(_)
             | ScheduledPlayPacketKind::ContainerButtonClick(_)
             | ScheduledPlayPacketKind::SetBeacon(_)
+            | ScheduledPlayPacketKind::SelectTrade(_) // Eternal
             | ScheduledPlayPacketKind::ContainerSlotStateChanged(_) => {
                 ScheduledPacketExecution::Exclusive
             }
@@ -297,6 +299,10 @@ impl ScheduledPlayPacket {
             }
             ScheduledPlayPacketKind::SetBeacon(packet) => {
                 player.handle_set_beacon_packet(packet);
+            }
+            // Eternal: villager trading
+            ScheduledPlayPacketKind::SelectTrade(packet) => {
+                player.handle_select_trade_packet(packet.item);
             }
             ScheduledPlayPacketKind::ContainerClick(packet) => {
                 player.handle_container_click(packet);
@@ -764,6 +770,10 @@ impl JavaConnection {
                     SSetCreativeModeSlot::read_packet(data)?,
                 ))
             }
+            // Eternal: villager trading
+            play::S_SELECT_TRADE => scheduled(ScheduledPlayPacketKind::SelectTrade(
+                steel_protocol::packets::game::SSelectTrade::read_packet(data)?,
+            )),
             play::S_SET_BEACON => scheduled(ScheduledPlayPacketKind::SetBeacon(
                 SSetBeacon::read_packet(data)?,
             )),

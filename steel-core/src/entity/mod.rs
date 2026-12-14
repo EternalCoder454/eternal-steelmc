@@ -850,6 +850,7 @@ mod storage;
 mod synced_data;
 mod ticking;
 mod tracker;
+pub mod villager; // Eternal: villager trading
 
 use crate::portal::{
     PortalKind, PortalProcessResult, PortalProcessor, PortalTicketTarget, TeleportPostAction,
