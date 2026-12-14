@@ -19,6 +19,7 @@ pub mod config;
 pub(crate) mod enchantment_helper;
 pub mod entity;
 pub mod eternal_options; // Eternal
+pub mod eternal_voice; // Eternal
 pub mod fluid;
 pub mod inventory;
 pub(crate) mod java_block_pos_set;

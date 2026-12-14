@@ -820,8 +820,10 @@ impl Player {
     }
 
     /// Handles a custom payload packet.
-    #[expect(clippy::unused_self, reason = "this is an api function")]
-    pub fn handle_custom_payload(&self, _packet: SCustomPayload) {}
+    pub fn handle_custom_payload(&self, packet: SCustomPayload) {
+        // Eternal: the embedding application's plugin-message hook.
+        crate::eternal_voice::dispatch(self, &packet);
+    }
 
     /// Handles the end of a client tick.
     pub fn handle_client_tick_end(&self) {
