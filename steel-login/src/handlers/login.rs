@@ -223,7 +223,7 @@ impl JavaTcpClient {
     /// This function will panic if the compression threshold cannot be converted to an i32.
     async fn send_login_compression(&self) -> ConnectionAction {
         let mut action = ConnectionAction::none();
-        if let Some(compression) = self.server.config.compression {
+        if let Some(compression) = self.eternal_compression() {
             self.send_bare_packet_now(CLoginCompression::new(
                 compression
                     .threshold

@@ -576,6 +576,14 @@ impl JavaConnection {
     /// # Panics
     /// - If the packet fails to be sent through the channel.
     pub fn send_encoded_packet(&self, packet: EncodedPacket) {
+        let packet = match packet.ensure_compression(self.compression) {
+            Ok(packet) => packet,
+            Err(err) => {
+                log::warn!("Failed to adapt broadcast packet compression: {err}");
+                self.close();
+                return;
+            }
+        };
         if self
             .outgoing_packets
             .send(OutboundPacket::Packet(packet))

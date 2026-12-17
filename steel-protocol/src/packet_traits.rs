@@ -2,12 +2,13 @@
 //!
 //! This module contains the traits for the packets.
 use std::{
+    cell::RefCell,
     io::{Cursor, Write},
     num::NonZeroU32,
     sync::Arc,
 };
 
-use flate2::{Compression, write::ZlibEncoder};
+use flate2::{Compress, Compression, FlushCompress};
 use serde::Deserialize;
 use steel_utils::{
     FrontVec,
@@ -83,6 +84,58 @@ impl Default for CompressionInfo {
     }
 }
 
+thread_local! {
+    /// Eternal: one reusable zlib compressor + scratch buffer per worker thread,
+    /// avoiding a fresh 32 KiB+ deflate window allocation on every compressed packet.
+    static DEFLATER: RefCell<Option<(i32, Compress)>> = const { RefCell::new(None) };
+    static DEFLATE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn deflate_zlib(input: &[u8], level: i32, out: &mut FrontVec) -> Result<(), PacketError> {
+    let clamped = level.clamp(0, 9);
+    DEFLATER.with_borrow_mut(|slot| {
+        let comp = match slot {
+            Some((lvl, comp)) if *lvl == clamped => {
+                comp.reset();
+                comp
+            }
+            _ => {
+                *slot = Some((
+                    clamped,
+                    Compress::new(Compression::new(clamped as u32), true),
+                ));
+                &mut slot.as_mut().expect("just initialized").1
+            }
+        };
+        DEFLATE_SCRATCH.with_borrow_mut(|scratch| {
+            scratch.clear();
+            let bound = (input.len() + (input.len() >> 12) + (input.len() >> 14) + 64).max(128);
+            if scratch.capacity() < bound {
+                scratch.reserve(bound - scratch.len());
+            }
+            loop {
+                // Resume after the input already taken when the first pass
+                // ran out of room.
+                let done = comp.total_in() as usize;
+                let status = comp
+                    .compress_vec(&input[done..], scratch, FlushCompress::Finish)
+                    .map_err(|e| PacketError::CompressionFailed(e.to_string()))?;
+                match status {
+                    flate2::Status::StreamEnd => break,
+                    flate2::Status::Ok | flate2::Status::BufError => {
+                        scratch.reserve(scratch.capacity().max(4096));
+                    }
+                }
+            }
+            out.extend_from_slice(scratch);
+            if scratch.capacity() > 256 * 1024 {
+                scratch.shrink_to(64 * 1024);
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Represents an encoded clientbound packet, optionally applying compression based on threshold and level.
 ///
 /// # Packet Size Limits
@@ -123,6 +176,9 @@ pub struct EncodedPacket {
     // This is optimized for reduces allocation
     /// The encoded data.
     pub encoded_data: Arc<FrontVec>,
+    /// Eternal: whether `encoded_data` carries Minecraft's compression header
+    /// (`[Length][DataLength][Payload]`) rather than plain `[Length][Payload]`.
+    pub compressed_format: bool,
 }
 
 impl EncodedPacket {
@@ -139,6 +195,7 @@ impl EncodedPacket {
 
         Ok(Self {
             encoded_data: Arc::new(packet_data),
+            compressed_format: false,
         })
     }
 
@@ -153,16 +210,8 @@ impl EncodedPacket {
         }
 
         if data_len >= compression.threshold.get() as _ {
-            let mut buf = FrontVec::new(10);
-            let mut compressor =
-                ZlibEncoder::new(&mut buf, Compression::new(compression.level as u32));
-
-            compressor
-                .write_all(&packet_data)
-                .map_err(|e| PacketError::CompressionFailed(e.to_string()))?;
-            compressor
-                .finish()
-                .map_err(|e| PacketError::CompressionFailed(e.to_string()))?;
+            let mut buf = FrontVec::capacity(10, data_len / 2 + 32);
+            deflate_zlib(&packet_data, compression.level, &mut buf)?;
 
             // compressed data cant be larger so we dont need to check the size again
             let varint_size = VarInt::written_size(data_len as i32);
@@ -177,6 +226,7 @@ impl EncodedPacket {
 
             Ok(Self {
                 encoded_data: Arc::new(buf),
+                compressed_format: true,
             })
         } else {
             // Pushed before data:
@@ -191,8 +241,41 @@ impl EncodedPacket {
 
             Ok(Self {
                 encoded_data: Arc::new(packet_data),
+                compressed_format: true,
             })
         }
+    }
+
+    /// Eternal: adapts a pre-encoded broadcast packet to a connection's
+    /// compression setting. Zero-cost `Arc::clone` on the common matched path;
+    /// re-frames/compresses when an uncompressed integrated-server broadcast
+    /// goes to a compressed LAN or relay guest.
+    ///
+    /// # Errors
+    /// Returns a `PacketError` if the packet cannot be reframed or compressed.
+    pub fn ensure_compression(
+        &self,
+        compression: Option<CompressionInfo>,
+    ) -> Result<Self, PacketError> {
+        if self.compressed_format == compression.is_some() {
+            return Ok(self.clone());
+        }
+        let Some(compression) = compression else {
+            // A compressed packet is never sent to an uncompressed local host.
+            return Ok(self.clone());
+        };
+        let wire = self.encoded_data.as_slice();
+        let mut cursor = Cursor::new(wire);
+        let declared_len = VarInt::read(&mut cursor)
+            .map_err(|e| PacketError::CompressionFailed(e.to_string()))?
+            .0 as usize;
+        let offset = cursor.position() as usize;
+        let payload = wire
+            .get(offset..offset + declared_len)
+            .ok_or_else(|| PacketError::CompressionFailed("truncated frame".to_owned()))?;
+        let mut buf = FrontVec::capacity(10, payload.len());
+        buf.extend_from_slice(payload);
+        Self::from_packet_data(buf, compression)
     }
 
     /// Creates a new `EncodedPacket` from a bare packet.
